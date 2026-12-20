@@ -1,0 +1,253 @@
+// Production PostgreSQL schema (e.g., Supabase / Neon / managed PostgreSQL)
+// To deploy with PostgreSQL: copy over schema.prisma or run `prisma db push --schema=prisma/schema.postgresql.prisma`
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  isDemo       Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  profile                Profile?
+  financialProfile       FinancialProfile?
+  incomes                Income[]
+  transactions           Transaction[]
+  budgets                Budget[]
+  savingsGoals           SavingsGoal[]
+  savingsContributions   SavingsContribution[]
+  uploadedStatements     UploadedStatement[]
+  importedTransactions   ImportedTransaction[]
+  conversations          Conversation[]
+  messages               Message[]
+  notificationPreference NotificationPreference?
+}
+
+model Profile {
+  id               String   @id @default(cuid())
+  userId           String   @unique
+  name             String
+  ageRange         String?
+  employmentStatus String?
+  occupation       String?
+  currency         String   @default("INR")
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model FinancialProfile {
+  id                      String    @id @default(cuid())
+  userId                  String    @unique
+  onboardingCompleted     Boolean   @default(false)
+  onboardingStep          Int       @default(0)
+  monthlyIncomeEstimate   Float     @default(0)
+  primaryIncomeSource     String?
+  additionalIncomeSources String    @default("[]")
+  payFrequency            String    @default("monthly")
+  nextPayDate             DateTime?
+  baselineExpensesJson    String    @default("{}")
+  currentSavings          Float     @default(0)
+  existingDebt            Float     @default(0)
+  monthlyDebtRepayment    Float     @default(0)
+  otherCommitments        Float     @default(0)
+  goalsJson               String    @default("[]")
+  challengesJson          String    @default("[]")
+  openingBalance          Float?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Income {
+  id          String   @id @default(cuid())
+  userId      String
+  amount      Float
+  source      String
+  frequency   String   @default("monthly")
+  receivedAt  DateTime
+  notes       String?
+  isRecurring Boolean  @default(true)
+  sourceType  String   @default("manual")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, receivedAt])
+}
+
+model Transaction {
+  id           String   @id @default(cuid())
+  userId       String
+  type         String
+  amount       Float
+  category     String
+  description  String
+  merchant     String?
+  occurredAt   DateTime
+  isRecurring  Boolean  @default(false)
+  sourceType   String   @default("manual")
+  statementId  String?
+  confidence   Float?
+  metadataJson String   @default("{}")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user      User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  statement UploadedStatement? @relation(fields: [statementId], references: [id], onDelete: SetNull)
+
+  @@index([userId, occurredAt])
+  @@index([userId, category])
+}
+
+model Budget {
+  id             String   @id @default(cuid())
+  userId         String
+  category       String
+  monthlyLimit   Float
+  monthKey       String
+  alertThreshold Int      @default(80)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, category, monthKey])
+  @@index([userId, monthKey])
+}
+
+model SavingsGoal {
+  id            String    @id @default(cuid())
+  userId        String
+  title         String
+  targetAmount  Float
+  currentAmount Float     @default(0)
+  targetDate    DateTime?
+  category      String    @default("General")
+  status        String    @default("active")
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  user          User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  contributions SavingsContribution[]
+
+  @@index([userId, status])
+}
+
+model SavingsContribution {
+  id            String   @id @default(cuid())
+  userId        String
+  goalId        String
+  amount        Float
+  contributedAt DateTime @default(now())
+  note          String?
+  createdAt     DateTime @default(now())
+
+  user User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  goal SavingsGoal @relation(fields: [goalId], references: [id], onDelete: Cascade)
+
+  @@index([userId, goalId])
+}
+
+model UploadedStatement {
+  id               String   @id @default(cuid())
+  userId           String
+  fileName         String
+  fileSize         Int
+  mimeType         String
+  status           String   @default("processing")
+  errorMessage     String?
+  pageCount        Int      @default(0)
+  extractionMethod String   @default("pdf-text")
+  summaryJson      String   @default("{}")
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  user                 User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  importedTransactions ImportedTransaction[]
+  transactions         Transaction[]
+
+  @@index([userId, createdAt])
+}
+
+model ImportedTransaction {
+  id              String   @id @default(cuid())
+  statementId     String
+  userId          String
+  occurredAt      DateTime
+  description     String
+  amount          Float
+  direction       String
+  category        String
+  confidence      Float
+  isDuplicate     Boolean  @default(false)
+  duplicateReason String?
+  status          String   @default("pending")
+  rawLine         String?
+  createdAt       DateTime @default(now())
+
+  statement UploadedStatement @relation(fields: [statementId], references: [id], onDelete: Cascade)
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([statementId, status])
+  @@index([userId])
+}
+
+model Conversation {
+  id            String   @id @default(cuid())
+  userId        String
+  title         String
+  summary       String?
+  lastMessageAt DateTime @default(now())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages Message[]
+
+  @@index([userId, lastMessageAt])
+}
+
+model Message {
+  id                String   @id @default(cuid())
+  conversationId    String
+  userId            String
+  role              String
+  content           String
+  toolCallsJson     String?
+  pendingActionJson String?
+  groundingJson     String?
+  nemoState         String?
+  createdAt         DateTime @default(now())
+
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId, createdAt])
+}
+
+model NotificationPreference {
+  id                     String   @id @default(cuid())
+  userId                 String   @unique
+  monthlyBudgetReminders Boolean  @default(true)
+  savingsGoalReminders   Boolean  @default(true)
+  spendingLimitAlerts    Boolean  @default(true)
+  monthlySummaryEnabled  Boolean  @default(true)
+  quietHoursStart        String?
+  quietHoursEnd          String?
+  updatedAt              DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}

@@ -1,0 +1,29 @@
+services:
+  - type: web
+    name: nemo-ai-backend
+    runtime: node
+    rootDir: backend
+    plan: free
+    buildCommand: npm ci && npm run build:render
+    preDeployCommand: npx prisma db push --schema=prisma/schema.postgresql.prisma --skip-generate
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRES_IN
+        value: 7d
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: OPENROUTER_MODEL
+        value: google/gemini-2.0-flash-001
+      - key: OPENROUTER_SITE_URL
+        value: https://nemo-ai.local
+      - key: OPENROUTER_APP_NAME
+        value: Nemo AI
+      - key: CORS_ORIGIN
+        value: "*"

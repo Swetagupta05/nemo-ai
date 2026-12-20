@@ -1,0 +1,42 @@
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Dependencies
+node_modules/
+
+# Databases
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# Build outputs & caches
+dist/
+dist-web/
+dist-android/
+web-build/
+.expo/
+*.tsbuildinfo
+.metro-health-check*
+
+# Native & signing credentials
+/mobile/ios/
+/mobile/android/
+*.jks
+*.p8
+*.p12
+*.key
+*.pem
+*.mobileprovision
+*.keystore
+*.orig.*
+
+# Logs & OS files
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+.DS_Store
+Thumbs.db
+.claude/
