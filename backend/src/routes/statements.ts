@@ -6,6 +6,7 @@ import { AuthenticatedRequest, requireAuth } from '../middleware/auth';
 import { AppError } from '../middleware/errorHandler';
 import { roundMoney } from '../services/financeEngine';
 import { parsePdfStatementBuffer } from '../services/statementParser';
+import { assertResourceOwner } from '../utils/ownership';
 
 const router = Router();
 
@@ -129,15 +130,16 @@ router.post(
 
 router.get('/:id', requireAuth, async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
-    const statement = await prisma.uploadedStatement.findFirst({
-      where: { id: String(req.params.id), userId: req.userId! },
-      include: {
-        importedTransactions: { orderBy: { occurredAt: 'desc' } },
-      },
-    });
-    if (!statement) {
-      throw new AppError('Statement not found.', 404, 'NOT_FOUND');
-    }
+    const statement = assertResourceOwner(
+      await prisma.uploadedStatement.findUnique({
+        where: { id: String(req.params.id) },
+        include: {
+          importedTransactions: { orderBy: { occurredAt: 'desc' } },
+        },
+      }),
+      req.userId!,
+      'Statement'
+    );
     res.json({ statement });
   } catch (err) {
     next(err);
@@ -158,16 +160,16 @@ router.patch(
   requireAuth,
   async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      const existing = await prisma.importedTransaction.findFirst({
-        where: {
-          id: String(req.params.itemId),
-          statementId: String(req.params.id),
-          userId: req.userId!,
-        },
-      });
-      if (!existing) {
-        throw new AppError('Imported row not found.', 404, 'NOT_FOUND');
-      }
+      const existing = assertResourceOwner(
+        await prisma.importedTransaction.findFirst({
+          where: {
+            id: String(req.params.itemId),
+            statementId: String(req.params.id),
+          },
+        }),
+        req.userId!,
+        'Imported row'
+      );
 
       const body = patchRowSchema.parse(req.body);
       const updated = await prisma.importedTransaction.update({
@@ -197,13 +199,14 @@ router.post(
   requireAuth,
   async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
     try {
-      const statement = await prisma.uploadedStatement.findFirst({
-        where: { id: String(req.params.id), userId: req.userId! },
-        include: { importedTransactions: true },
-      });
-      if (!statement) {
-        throw new AppError('Statement not found.', 404, 'NOT_FOUND');
-      }
+      const statement = assertResourceOwner(
+        await prisma.uploadedStatement.findUnique({
+          where: { id: String(req.params.id) },
+          include: { importedTransactions: true },
+        }),
+        req.userId!,
+        'Statement'
+      );
       if (statement.status === 'confirmed') {
         throw new AppError('This statement has already been confirmed.', 400, 'ALREADY_CONFIRMED');
       }

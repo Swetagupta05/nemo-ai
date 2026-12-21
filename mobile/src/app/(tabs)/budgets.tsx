@@ -20,6 +20,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Input } from '@/components/ui/Input';
 import { ToastBanner } from '@/components/ui/ToastBanner';
 import { api } from '@/services/api';
+import { useChatSheetStore } from '@/store/chatSheetStore';
 import { colors, radii, spacing, typography } from '@/theme/tokens';
 import { BudgetStatusItem } from '@/types/finance';
 import { formatMoney } from '@/utils/formatCurrency';
@@ -48,7 +49,7 @@ export default function BudgetsScreen() {
   const [alertThreshold, setAlertThreshold] = useState('80');
   const [toast, setToast] = useState<string | null>(null);
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['budgets'],
     queryFn: () => api.getBudgets(),
   });
@@ -138,7 +139,7 @@ export default function BudgetsScreen() {
                     : 'Set an overall monthly limit or category caps to prevent month-end surprises.'}
               </Text>
               <Pressable
-                onPress={() => router.push('/(tabs)/chat')}
+                onPress={() => useChatSheetStore.getState().openChat()}
                 style={styles.nemoAction}
               >
                 <Text style={styles.nemoActionText}>Ask Nemo to adjust a budget →</Text>
@@ -149,6 +150,14 @@ export default function BudgetsScreen() {
 
         {isLoading ? (
           <ActivityIndicator size="large" color={colors.primary} />
+        ) : isError ? (
+          <EmptyState
+            title="Could not load budgets"
+            description={error instanceof Error ? error.message : 'Check your connection and retry.'}
+            actionLabel="Retry"
+            onAction={() => refetch()}
+            nemoState="confused"
+          />
         ) : !overall && budgets.length === 0 ? (
           <EmptyState
             title="No budgets created yet"
@@ -306,7 +315,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.pill,
   },
   addBtnText: { ...typography.caption, fontWeight: '700', color: colors.white },
-  scroll: { padding: spacing.md, gap: spacing.md, paddingBottom: 32 },
+  scroll: { padding: spacing.md, gap: spacing.md, paddingBottom: 100 },
   nemoBanner: { padding: 14 },
   nemoRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   nemoMsg: { ...typography.caption, color: colors.text, lineHeight: 19 },

@@ -15,6 +15,7 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { api } from '@/services/api';
+import { useChatSheetStore } from '@/store/chatSheetStore';
 import { colors, spacing, typography } from '@/theme/tokens';
 import { formatShortDate } from '@/utils/formatCurrency';
 import { confirmAction } from '@/utils/confirmAction';
@@ -54,7 +55,10 @@ export default function ConversationsScreen() {
       <ScrollView contentContainerStyle={styles.scroll}>
         <Button
           title="Start New Chat with Nemo"
-          onPress={() => router.replace({ pathname: '/(tabs)/chat', params: { conversationId: 'new' } })}
+          onPress={() => {
+            router.replace('/(tabs)');
+            useChatSheetStore.getState().openChat({ conversationId: 'new' });
+          }}
         />
 
         {isLoading ? (
@@ -71,12 +75,10 @@ export default function ConversationsScreen() {
               <View style={styles.row}>
                 <Pressable
                   style={{ flex: 1 }}
-                  onPress={() =>
-                    router.replace({
-                      pathname: '/(tabs)/chat',
-                      params: { conversationId: conv.id },
-                    })
-                  }
+                  onPress={() => {
+                    router.replace('/(tabs)');
+                    useChatSheetStore.getState().openChat({ conversationId: conv.id });
+                  }}
                 >
                   <Text style={styles.title} numberOfLines={1}>
                     {conv.title}

@@ -11,6 +11,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { NemoCharacter } from '@/components/NemoCharacter';
 import { Badge } from '@/components/ui/Badge';
 import { BottomSheetModal } from '@/components/ui/BottomSheetModal';
 import { Button } from '@/components/ui/Button';
@@ -59,6 +60,7 @@ export default function TransactionsScreen() {
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [search, setSearch] = useState('');
   const [toast, setToast] = useState<string | null>(null);
+  const [recentSaved, setRecentSaved] = useState(false);
 
   const [txModalOpen, setTxModalOpen] = useState(false);
   const [editingTx, setEditingTx] = useState<TransactionItem | null>(null);
@@ -104,13 +106,17 @@ export default function TransactionsScreen() {
       const amount = Number(txAmount);
       if (!Number.isFinite(amount) || amount <= 0) throw new Error('Enter a valid amount.');
       if (!txDesc.trim()) throw new Error('Enter a description.');
+      const parsedDate = new Date(txDate);
+      if (Number.isNaN(parsedDate.getTime())) {
+        throw new Error('Enter a valid date in YYYY-MM-DD format.');
+      }
       if (editingTx) {
         return api.updateTransaction(editingTx.id, {
           type: txType,
           amount,
           category: txCategory,
           description: txDesc.trim(),
-          occurredAt: new Date(txDate).toISOString(),
+          occurredAt: parsedDate.toISOString(),
           isRecurring: txRecurring,
         });
       }
@@ -119,13 +125,15 @@ export default function TransactionsScreen() {
         amount,
         category: txCategory,
         description: txDesc.trim(),
-        occurredAt: new Date(txDate).toISOString(),
+        occurredAt: parsedDate.toISOString(),
         isRecurring: txRecurring,
       });
     },
     onSuccess: async () => {
       setTxModalOpen(false);
       await invalidateFinance();
+      setRecentSaved(true);
+      setTimeout(() => setRecentSaved(false), 4500);
       setToast(editingTx ? 'Transaction updated.' : 'Transaction added to ledger.');
     },
   });
@@ -143,19 +151,23 @@ export default function TransactionsScreen() {
       const amount = Number(incAmount);
       if (!Number.isFinite(amount) || amount <= 0) throw new Error('Enter a valid amount.');
       if (!incSource.trim()) throw new Error('Enter income source.');
+      const parsedDate = new Date(incDate);
+      if (Number.isNaN(parsedDate.getTime())) {
+        throw new Error('Enter a valid date in YYYY-MM-DD format.');
+      }
       if (editingInc) {
         return api.updateIncome(editingInc.id, {
           amount,
           source: incSource.trim(),
           frequency: incFreq,
-          receivedAt: new Date(incDate).toISOString(),
+          receivedAt: parsedDate.toISOString(),
         });
       }
       return api.createIncome({
         amount,
         source: incSource.trim(),
         frequency: incFreq,
-        receivedAt: new Date(incDate).toISOString(),
+        receivedAt: parsedDate.toISOString(),
         isRecurring: incFreq !== 'one-time',
       });
     },
@@ -242,6 +254,19 @@ export default function TransactionsScreen() {
 
       <ToastBanner message={toast} onDismiss={() => setToast(null)} />
 
+      {recentSaved ? (
+        <View style={{ paddingHorizontal: spacing.md, marginBottom: 6 }}>
+          <Card variant="mint" style={{ padding: 10 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <NemoCharacter variant="waving" state="success" size="sm" showBadge={false} />
+              <Text style={{ ...typography.caption, color: colors.primaryDark, flex: 1, fontWeight: '600' }}>
+                Ledger updated! Your dashboard totals and budgets reflect this change.
+              </Text>
+            </View>
+          </Card>
+        </View>
+      ) : null}
+
       <View style={styles.segment}>
         <Pressable
           onPress={() => setTab('transactions')}
@@ -282,6 +307,18 @@ export default function TransactionsScreen() {
 
           {txQuery.isLoading ? (
             <ActivityIndicator size="large" color={colors.primary} />
+          ) : txQuery.isError ? (
+            <EmptyState
+              title="Could not load transactions"
+              description={
+                txQuery.error instanceof Error
+                  ? txQuery.error.message
+                  : 'Check your connection and retry.'
+              }
+              actionLabel="Retry"
+              onAction={() => txQuery.refetch()}
+              nemoState="confused"
+            />
           ) : grouped.length === 0 ? (
             <EmptyState
               title="No matching transactions"
@@ -545,7 +582,7 @@ const styles = StyleSheet.create({
   segBtnActive: { backgroundColor: colors.surface },
   segText: { ...typography.caption, fontWeight: '600', color: colors.textSecondary },
   segTextActive: { color: colors.primaryDark, fontWeight: '700' },
-  scroll: { padding: spacing.md, gap: 12, paddingBottom: 32 },
+  scroll: { padding: spacing.md, gap: 12, paddingBottom: 100 },
   catChip: {
     paddingHorizontal: 12,
     paddingVertical: 6,

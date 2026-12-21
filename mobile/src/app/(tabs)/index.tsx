@@ -20,6 +20,7 @@ import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { api } from '@/services/api';
+import { useChatSheetStore } from '@/store/chatSheetStore';
 import { colors, radii, shadow, spacing, typography } from '@/theme/tokens';
 import { NemoState } from '@/types/finance';
 import { formatMoney, formatShortDate } from '@/utils/formatCurrency';
@@ -35,8 +36,14 @@ export default function DashboardScreen() {
   if (isLoading) {
     return (
       <SafeAreaView style={styles.centerSafe}>
-        <ActivityIndicator size="large" color={colors.primary} />
-        <Text style={styles.loadingText}>Gathering your financial picture...</Text>
+        <NemoCharacter
+          variant="waving"
+          state="thinking"
+          size="md"
+          message="Gathering your financial picture..."
+        />
+        <ActivityIndicator size="small" color={colors.primary} style={{ marginTop: 8 }} />
+        <Text style={styles.loadingText}>Syncing ledger from Nemo server</Text>
       </SafeAreaView>
     );
   }
@@ -66,13 +73,18 @@ export default function DashboardScreen() {
     summary.budgets.some((b) => b.status === 'exceeded') ||
     summary.overallBudget?.status === 'exceeded';
 
+  const achievedMilestones = (milestones ?? []).filter((m) => m.achieved);
+  const hasGoalMilestone = achievedMilestones.some((m) => m.id === 'goal-hit');
+
   const nemoState: NemoState = isEmpty
     ? 'greeting'
-    : totals.availableThisMonth < 0 || hasExceededBudget
-      ? 'concerned'
-      : totals.availableThisMonth > 0
-        ? 'happy'
-        : 'idle';
+    : hasGoalMilestone
+      ? 'celebrating'
+      : totals.availableThisMonth < 0 || hasExceededBudget
+        ? 'concerned'
+        : totals.availableThisMonth > 0
+          ? 'happy'
+          : 'idle';
 
   const nemoMessage = isEmpty
     ? `Welcome ${user.name}! Add your income or import a PDF statement to unlock your money picture.`
@@ -80,7 +92,7 @@ export default function DashboardScreen() {
       ? `You have ${formatMoney(totals.availableThisMonth, currency)} remaining this month after recorded expenses & commitments.`
       : `Your expenses and commitments are ${formatMoney(Math.abs(totals.availableThisMonth), currency)} above monthly income.`;
 
-  const achievedMilestones = (milestones ?? []).filter((m) => m.achieved);
+  // kept clean below
 
   return (
     <SafeAreaView style={styles.safe}>
@@ -98,9 +110,11 @@ export default function DashboardScreen() {
       >
         {/* Top Greeting Row */}
         <View style={styles.headerRow}>
-          <View>
+          <View style={{ flex: 1, minWidth: 0 }}>
             <Text style={styles.kicker}>NEMO OVERVIEW · {summary.monthKey}</Text>
-            <Text style={styles.greeting}>Hello, {user.name}</Text>
+            <Text style={styles.greeting} numberOfLines={1}>
+              Hello, {user.name}
+            </Text>
           </View>
           <View style={styles.headerActions}>
             {user.isDemo ? <Badge label="DEMO DATA" tone="warning" /> : null}
@@ -184,19 +198,27 @@ export default function DashboardScreen() {
             {/* Nemo Contextual Companion Banner */}
             <Card variant="mint" style={styles.nemoCard}>
               <View style={styles.nemoRow}>
-                <NemoCharacter variant="waving" state={nemoState} size="sm" showBadge={false} />
+                <NemoCharacter
+                  variant={hasGoalMilestone ? 'jar' : 'waving'}
+                  state={nemoState}
+                  size="sm"
+                  showBadge={false}
+                />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.nemoText}>{nemoMessage}</Text>
                   <View style={styles.nemoActions}>
-                    <Pressable onPress={() => router.push('/(tabs)/chat')} style={styles.askBtn}>
+                    <Pressable
+                      onPress={() => useChatSheetStore.getState().openChat()}
+                      style={styles.askBtn}
+                    >
                       <Ionicons name="sparkles" size={14} color={colors.white} />
                       <Text style={styles.askBtnText}>Ask Nemo AI</Text>
                     </Pressable>
                     <Pressable
                       onPress={() =>
-                        router.push({
-                          pathname: '/(tabs)/chat',
-                          params: { prompt: 'Can I afford headphones for ₹4,500?' },
+                        useChatSheetStore.getState().openChat({
+                          prompt: 'Can I afford headphones for ₹4,500?',
+                          autoSend: true,
                         })
                       }
                       style={styles.affordLink}
@@ -461,11 +483,11 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   loadingText: { ...typography.body, color: colors.textSecondary },
-  scroll: { padding: spacing.md, gap: spacing.md, paddingBottom: 36 },
-  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  scroll: { padding: spacing.md, gap: spacing.md, paddingBottom: 100 },
+  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
   kicker: { ...typography.kicker, color: colors.textMuted },
-  greeting: { ...typography.h1, color: colors.text, marginTop: 2 },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  greeting: { ...typography.h2, color: colors.text, marginTop: 2 },
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8, flexShrink: 0 },
   iconBtn: {
     width: 38,
     height: 38,

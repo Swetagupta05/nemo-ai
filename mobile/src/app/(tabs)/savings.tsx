@@ -21,6 +21,8 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Input } from '@/components/ui/Input';
 import { ToastBanner } from '@/components/ui/ToastBanner';
 import { api } from '@/services/api';
+import { useAuthStore } from '@/store/authStore';
+import { useChatSheetStore } from '@/store/chatSheetStore';
 import { colors, radii, spacing, typography } from '@/theme/tokens';
 import { SavingsGoalItem } from '@/types/finance';
 import { formatMoney, formatShortDate } from '@/utils/formatCurrency';
@@ -74,7 +76,10 @@ export default function SavingsScreen() {
   const [contribAmt, setContribAmt] = useState('');
   const [contribNote, setContribNote] = useState('');
 
-  const { data, isLoading } = useQuery({
+  const user = useAuthStore((s) => s.user);
+  const currency = user?.profile?.currency ?? 'INR';
+
+  const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ['savings-goals'],
     queryFn: api.getSavingsGoals,
   });
@@ -195,16 +200,16 @@ export default function SavingsScreen() {
                 : recentCelebration
                   ? 'Every rupee added to your savings jar brings your goal closer!'
                   : goals.length > 0
-                    ? `You have ${formatMoney(totalSaved)} saved across ${goals.length} goal(s).`
+                    ? `You have ${formatMoney(totalSaved, currency)} saved across ${goals.length} goal(s).`
                     : 'Create your first savings jar and track every rupee you set aside.'
             }
           />
           {goals.length > 0 ? (
             <Pressable
               onPress={() =>
-                router.push({
-                  pathname: '/(tabs)/chat',
-                  params: { prompt: 'What if I save ₹2,000 more each month?' },
+                useChatSheetStore.getState().openChat({
+                  prompt: 'What if I save ₹2,000 more each month?',
+                  autoSend: true,
                 })
               }
               style={styles.simChip}
@@ -217,6 +222,14 @@ export default function SavingsScreen() {
 
         {isLoading ? (
           <ActivityIndicator size="large" color={colors.primary} />
+        ) : isError ? (
+          <EmptyState
+            title="Could not load savings goals"
+            description={error instanceof Error ? error.message : 'Check your connection and retry.'}
+            actionLabel="Retry"
+            onAction={() => refetch()}
+            nemoState="confused"
+          />
         ) : goals.length === 0 ? (
           <EmptyState
             title="No savings goals yet"
@@ -398,7 +411,7 @@ const styles = StyleSheet.create({
     borderRadius: radii.pill,
   },
   addBtnText: { ...typography.caption, fontWeight: '700', color: colors.white },
-  scroll: { padding: spacing.md, gap: spacing.md, paddingBottom: 32 },
+  scroll: { padding: spacing.md, gap: spacing.md, paddingBottom: 100 },
   heroCard: { alignItems: 'center', gap: 12 },
   simChip: {
     flexDirection: 'row',

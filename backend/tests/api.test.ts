@@ -58,31 +58,69 @@ describe('Nemo AI Backend End-to-End API', () => {
     expect(res.status).toBe(401);
   });
 
-  it('registers, rejects invalid login, and logs in user A and user B', async () => {
-    const regA = await request(app).post('/api/auth/register').send({
+  it('enforces strong password policy, rejects user enumeration on login, and revokes tokens on logout', async () => {
+    const weakShort = await request(app).post('/api/auth/register').send({
       name: 'Alice',
       email: userAEmail,
       password: 'password123',
     });
+    expect(weakShort.status).toBe(400);
+    expect(weakShort.body.error.code).toBe('WEAK_PASSWORD');
+
+    const weakCommon = await request(app).post('/api/auth/register').send({
+      name: 'Alice',
+      email: userAEmail,
+      password: 'password123456',
+    });
+    expect(weakCommon.status).toBe(400);
+
+    const strongPassA = 'Silver-Harbor-Pass-2026!';
+    const strongPassB = 'Cedar-River-Vault-2026!';
+
+    const regA = await request(app).post('/api/auth/register').send({
+      name: 'Alice',
+      email: `  ${userAEmail.toUpperCase()}  `,
+      password: strongPassA,
+    });
     expect(regA.status).toBe(201);
     expect(regA.body.token).toBeTruthy();
+    expect(regA.body.user.email).toBe(userAEmail);
 
     const dup = await request(app).post('/api/auth/register').send({
       name: 'Alice',
       email: userAEmail,
-      password: 'password123',
+      password: strongPassA,
     });
     expect(dup.status).toBe(409);
 
+    // Unknown email and wrong password return identical generic message (anti-enumeration)
+    const unknownLogin = await request(app).post('/api/auth/login').send({
+      email: `nonexistent_${uniqueSuffix}@nemo.test`,
+      password: strongPassA,
+    });
+    expect(unknownLogin.status).toBe(401);
+
     const badLogin = await request(app).post('/api/auth/login').send({
       email: userAEmail,
-      password: 'wrong-password',
+      password: 'Wrong-Passphrase-999!',
     });
     expect(badLogin.status).toBe(401);
+    expect(badLogin.body.error.message).toBe(unknownLogin.body.error.message);
+
+    // Logout immediately revokes token on server
+    const logoutRes = await request(app)
+      .post('/api/auth/logout')
+      .set('Authorization', `Bearer ${regA.body.token}`);
+    expect(logoutRes.status).toBe(200);
+
+    const afterLogout = await request(app)
+      .get('/api/auth/me')
+      .set('Authorization', `Bearer ${regA.body.token}`);
+    expect(afterLogout.status).toBe(401);
 
     const loginA = await request(app).post('/api/auth/login').send({
       email: userAEmail,
-      password: 'password123',
+      password: strongPassA,
     });
     expect(loginA.status).toBe(200);
     tokenA = loginA.body.token;
@@ -90,7 +128,7 @@ describe('Nemo AI Backend End-to-End API', () => {
     const regB = await request(app).post('/api/auth/register').send({
       name: 'Bob',
       email: userBEmail,
-      password: 'password123',
+      password: strongPassB,
     });
     expect(regB.status).toBe(201);
     tokenB = regB.body.token;
@@ -173,11 +211,32 @@ describe('Nemo AI Backend End-to-End API', () => {
       });
     expect(txShopping.status).toBe(201);
 
-    // User B cannot delete User A's transaction
+    // Cross-user isolation: User B cannot modify or delete User A's transaction (403)
+    const hijackPatch = await request(app)
+      .patch(`/api/transactions/${txShopping.body.transaction.id}`)
+      .set('Authorization', `Bearer ${tokenB}`)
+      .send({ amount: 1 });
+    expect(hijackPatch.status).toBe(403);
+
     const hijack = await request(app)
       .delete(`/api/transactions/${txShopping.body.transaction.id}`)
       .set('Authorization', `Bearer ${tokenB}`);
-    expect(hijack.status).toBe(404);
+    expect(hijack.status).toBe(403);
+
+    // Client-supplied userId in body cannot override authenticated User B identity
+    const spoofTx = await request(app)
+      .post('/api/transactions')
+      .set('Authorization', `Bearer ${tokenB}`)
+      .send({
+        userId: 'fake_user_id_override',
+        type: 'expense',
+        amount: 99,
+        category: 'Other',
+        description: 'Bob Own Item',
+        occurredAt: nowIso,
+      });
+    expect(spoofTx.status).toBe(201);
+    expect(spoofTx.body.transaction.userId).not.toBe('fake_user_id_override');
 
     // Budget
     const budgetRes = await request(app)
@@ -186,12 +245,23 @@ describe('Nemo AI Backend End-to-End API', () => {
       .send({ category: 'Shopping', monthlyLimit: 3500 });
     expect(budgetRes.status).toBe(201);
 
+    const hijackBudget = await request(app)
+      .patch(`/api/budgets/${budgetRes.body.budget.id}`)
+      .set('Authorization', `Bearer ${tokenB}`)
+      .send({ monthlyLimit: 99999 });
+    expect(hijackBudget.status).toBe(403);
+
     // Savings goal + contribution
     const goalRes = await request(app)
       .post('/api/savings-goals')
       .set('Authorization', `Bearer ${tokenA}`)
       .send({ title: 'Emergency Fund', targetAmount: 100000, currentAmount: 40000 });
     expect(goalRes.status).toBe(201);
+
+    const hijackGoal = await request(app)
+      .delete(`/api/savings-goals/${goalRes.body.goal.id}`)
+      .set('Authorization', `Bearer ${tokenB}`);
+    expect(hijackGoal.status).toBe(403);
 
     const contribRes = await request(app)
       .post(`/api/savings-goals/${goalRes.body.goal.id}/contributions`)
@@ -396,5 +466,116 @@ describe('Nemo AI Backend End-to-End API', () => {
     expect(simRes.status).toBe(200);
     expect(simRes.body.assistantMessage.content.toLowerCase()).toContain('month');
     expect(simRes.body.assistantMessage.metrics.length).toBeGreaterThan(0);
+  });
+
+  it('routes all 10 required chatbot intents accurately without generic summary leakage', async () => {
+    // Profile name present
+    const m1 = await request(app)
+      .post('/api/ai/chat')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ message: 'My name' });
+    expect(m1.status).toBe(200);
+    expect(m1.body.assistantMessage.intent).toBe('profile');
+    expect(m1.body.assistantMessage.content).toContain('Alice');
+    expect(m1.body.assistantMessage.content).not.toContain('monthly income is');
+
+    // Profile view (no financial dump)
+    const m2 = await request(app)
+      .post('/api/ai/chat')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ message: 'Give me my profile view' });
+    expect(m2.status).toBe(200);
+    expect(m2.body.assistantMessage.intent).toBe('profile');
+    expect(m2.body.assistantMessage.content).toContain(userAEmail);
+    expect(m2.body.assistantMessage.content).not.toContain('remaining cash flow');
+
+    // Hello
+    const m3 = await request(app)
+      .post('/api/ai/chat')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ message: 'Hello' });
+    expect(m3.status).toBe(200);
+    expect(m3.body.assistantMessage.intent).toBe('general_conversation');
+    expect(m3.body.assistantMessage.content).toContain('Hello, Alice');
+
+    // Remaining money
+    const m4 = await request(app)
+      .post('/api/ai/chat')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ message: 'How much money do I have left this month?' });
+    expect(m4.status).toBe(200);
+    expect(m4.body.assistantMessage.intent).toBe('financial_overview');
+    expect(m4.body.assistantMessage.content).toContain('53,901');
+
+    // Highest spending
+    const m5 = await request(app)
+      .post('/api/ai/chat')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ message: 'Where am I spending the most?' });
+    expect(m5.status).toBe(200);
+    expect(m5.body.assistantMessage.intent).toBe('financial_explanations');
+    expect(m5.body.assistantMessage.content).toContain('Housing');
+
+    // Latest transactions
+    const m6 = await request(app)
+      .post('/api/ai/chat')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ message: 'Show my latest transactions' });
+    expect(m6.status).toBe(200);
+    expect(m6.body.assistantMessage.intent).toBe('transactions');
+    expect(m6.body.assistantMessage.content).toContain('Apartment Rent');
+
+    // Savings
+    const m7 = await request(app)
+      .post('/api/ai/chat')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ message: 'How much have I saved?' });
+    expect(m7.status).toBe(200);
+    expect(m7.body.assistantMessage.intent).toBe('savings');
+    expect(m7.body.assistantMessage.content).toContain('50,000');
+
+    // Affordability
+    const m8 = await request(app)
+      .post('/api/ai/chat')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ message: 'Can I afford a ₹10,000 purchase?' });
+    expect(m8.status).toBe(200);
+    expect(m8.body.assistantMessage.intent).toBe('affordability');
+    expect(m8.body.assistantMessage.content.toLowerCase()).toContain('cashflow');
+
+    // Increase food budget (without amount -> asks target for Food & Dining)
+    const m9 = await request(app)
+      .post('/api/ai/chat')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ message: 'Increase my food budget' });
+    expect(m9.status).toBe(200);
+    expect(m9.body.assistantMessage.intent).toBe('budget_mutation');
+    expect(m9.body.assistantMessage.content).toContain('Food & Dining');
+
+    // Email address
+    const m10 = await request(app)
+      .post('/api/ai/chat')
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ message: 'What is my email address?' });
+    expect(m10.status).toBe(200);
+    expect(m10.body.assistantMessage.intent).toBe('profile');
+    expect(m10.body.assistantMessage.content).toContain(userAEmail);
+
+    // Cross-user conversation isolation (403)
+    const hijackConv = await request(app)
+      .get(`/api/conversations/${m1.body.conversationId}`)
+      .set('Authorization', `Bearer ${tokenB}`);
+    expect(hijackConv.status).toBe(403);
+
+    // Missing profile name case
+    await prisma.profile.update({ where: { userId: (await prisma.user.findUniqueOrThrow({ where: { email: userBEmail } })).id }, data: { name: '' } });
+    const mMissingName = await request(app)
+      .post('/api/ai/chat')
+      .set('Authorization', `Bearer ${tokenB}`)
+      .send({ message: 'My name' });
+    expect(mMissingName.status).toBe(200);
+    expect(mMissingName.body.assistantMessage.content).toBe(
+      "I don't have your name in your profile yet. You can add it in Settings."
+    );
   });
 });

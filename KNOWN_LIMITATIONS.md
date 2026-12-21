@@ -1,25 +1,21 @@
 # Nemo AI — Known Limitations
 
-1. **Original Nemo Character Artwork (`nemo-waving.png`, `nemo-jar.png`)**
-   - **Status**: Missing from workspace (`c:\Users\Admin\Documents\nemo-ai` was initially empty).
-   - **Handling**: Per strict character identity rules, no generated mascot, emoji, or redrawn character was substituted. `NemoCharacter` renders an honest missing-asset frame until `nemo-waving.png` and `nemo-jar.png` are placed in `mobile/assets/nemo/` and `node scripts/sync-nemo-assets.js` is run from `mobile/`.
+1. **Supplied Animation Source Files (`nemo-wave.gif` & `android-icon-monochrome.png`)**
+   - **Status**: `nemo-wave.gif` inside `nemo-ai-finishing-pack.zip` contained corrupted magenta/lime zoomed frames, and `android-icon-monochrome.png` was a jagged threshold crop of only eyes/mouth; `nemo-wave-animated.gif` was not present in accessible workspace folders.
+   - **Handling**: Reconstructed clean `384×384` shoulder-pivoted PNG layers (`nemo-body.png`, `nemo-arm.png`, `nemo-rays.png` — `86 KB` total) and a crisp `46 KB` `nemo-wave-animated.gif` directly from the original `nemo-waving.png` artwork (`512×512`) while preserving 100% of Nemo's face, highlights, cheeks, smile, and proportions; omitted jagged `monochromeImage` from `app.json`.
 
-2. **Database & Managed Cloud Credentials**
-   - **Status**: No local PostgreSQL, Docker, `.env`, or Supabase/Neon `DATABASE_URL` was available in the environment.
-   - **Handling**: Local development and integration tests run on SQLite via Prisma (`backend/prisma/schema.prisma`). A production-ready PostgreSQL schema is provided at `backend/prisma/schema.postgresql.prisma` for managed PostgreSQL deployment.
+2. **OpenRouter API Key (`OPENROUTER_API_KEY`)**
+   - **Status**: Unset locally and on the Render deployment (`https://nemo-ai-z7f7.onrender.com/health` reports `aiConfigured: false`, `aiModel: "deterministic-fallback"`).
+   - **Handling**: Set `OPENROUTER_API_KEY` (and optional `OPENROUTER_MODEL`) in Render environment variables to activate live OpenRouter tool calling (`22s` server timeout + automatic deterministic fallback on failure).
 
-3. **OpenRouter API Key (`OPENROUTER_API_KEY`)**
-   - **Status**: Not set in the environment.
-   - **Handling**: When `OPENROUTER_API_KEY` is configured on the server, `backend/src/services/aiAgent.ts` uses OpenRouter tool calling with the configured `OPENROUTER_MODEL`. When absent, the server uses a deterministic intent-to-tool orchestrator grounded in the exact same backend financial calculation engine and approval-gated mutation flow (`grounding.mode = "deterministic_fallback"`).
-
-4. **OCR for Scanned/Image-Only PDFs**
+3. **OCR for Scanned/Image-Only PDFs**
    - **Status**: No external OCR engine (Tesseract/Vision API) is configured.
-   - **Handling**: Digital text-based PDF bank statements are parsed via `pdf.js` (`pdf-parse`) with transaction normalization, categorization, confidence scoring, and duplicate detection. Scanned image-only PDFs are detected cleanly (`extractionMethod: "ocr-unavailable"`) and return clear user-facing guidance to use a digital PDF or manual entry.
+   - **Handling**: Digital PDF bank statements extract via `pdf.js` (`pdf-parse`) with normalization, categorization, confidence scoring, duplicate detection, inline editing, and explicit user confirmation; image-only scanned PDFs return `extractionMethod: "ocr-unavailable"` guidance cleanly.
 
-5. **Voice Onboarding & Background Push Notifications**
-   - **Status**: Managed Expo Go lacks a built-in offline speech-to-text native module, and remote background push notifications require FCM/APNs credentials plus an EAS project.
-   - **Handling**: Onboarding Step 6 provides a natural-language text/keyboard-dictation parser fallback that extracts income, housing, groceries, and savings figures for review before saving. Notification preferences persist in the database and local on-device scheduled reminders are supported via `expo-notifications` on native builds.
+4. **Voice Onboarding (Native Android vs Web) & Remote Push Notifications**
+   - **Status**: Web Onboarding Step 6 integrates browser Web Speech API (`SpeechRecognition` / `webkitSpeechRecognition`) with permission/error handling, whereas Android APK builds rely on OS keyboard microphone dictation + manual summary parsing because no offline native STT package is bundled. Remote FCM/APNs push requires external credentials.
+   - **Handling**: Local on-device `expo-notifications` reminders and database-persisted preferences work cleanly and are honestly documented in Settings and Onboarding.
 
-6. **EAS Cloud Android APK Build**
-   - **Status**: `mobile/app.json` and `mobile/eas.json` are configured (`preview` profile builds an Android APK), and no local Android SDK or `EXPO_TOKEN` / EAS authentication session is present in the environment.
-   - **Next Step**: Authenticate with `npx eas-cli@latest login` and run `npx eas-cli@latest build -p android --profile preview` inside `mobile/`.
+5. **Physical Android Device Testing & Screen Recording**
+   - **Status**: Latest `versionCode: 3` signed APK built via EAS (`https://expo.dev/artifacts/eas/JwTuGnEYTWU24A52bpDsNj3uuvQuW-fb6vUIDd_dVwc.apk`), and UI/API flows were verified on `390×844` mobile browser + Render smoke tests + `2,195`-module Android Metro export.
+   - **Remaining Manual Step**: Installing and screen-recording on a physical Android phone or emulator cannot run from this headless Windows CLI environment without attached device hardware.

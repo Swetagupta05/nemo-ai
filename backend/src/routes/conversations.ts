@@ -4,6 +4,7 @@ import { prisma } from '../lib/prisma';
 import { AuthenticatedRequest, requireAuth } from '../middleware/auth';
 import { AppError } from '../middleware/errorHandler';
 import { parseJsonSafe } from '../services/financeEngine';
+import { assertResourceOwner } from '../utils/ownership';
 
 const router = Router();
 
@@ -52,15 +53,16 @@ router.post('/', requireAuth, async (req: AuthenticatedRequest, res: Response, n
 
 router.get('/:id', requireAuth, async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
-    const conversation = await prisma.conversation.findFirst({
-      where: { id: String(req.params.id), userId: req.userId! },
-      include: {
-        messages: { orderBy: { createdAt: 'asc' } },
-      },
-    });
-    if (!conversation) {
-      throw new AppError('Conversation not found.', 404, 'NOT_FOUND');
-    }
+    const conversation = assertResourceOwner(
+      await prisma.conversation.findUnique({
+        where: { id: String(req.params.id) },
+        include: {
+          messages: { orderBy: { createdAt: 'asc' } },
+        },
+      }),
+      req.userId!,
+      'Conversation'
+    );
 
     res.json({
       conversation: {
@@ -90,12 +92,11 @@ router.get('/:id', requireAuth, async (req: AuthenticatedRequest, res: Response,
 
 router.delete('/:id', requireAuth, async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
-    const existing = await prisma.conversation.findFirst({
-      where: { id: String(req.params.id), userId: req.userId! },
-    });
-    if (!existing) {
-      throw new AppError('Conversation not found.', 404, 'NOT_FOUND');
-    }
+    const existing = assertResourceOwner(
+      await prisma.conversation.findUnique({ where: { id: String(req.params.id) } }),
+      req.userId!,
+      'Conversation'
+    );
     await prisma.conversation.delete({ where: { id: existing.id } });
     res.json({ ok: true });
   } catch (err) {

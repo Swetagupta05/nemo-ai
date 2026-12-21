@@ -6,6 +6,7 @@ import { AuthenticatedRequest, requireAuth } from '../middleware/auth';
 import { AppError } from '../middleware/errorHandler';
 import { generateNemoResponse } from '../services/aiAgent';
 import { executeApprovedAction, PendingMutationAction } from '../services/aiTools';
+import { assertResourceOwner } from '../utils/ownership';
 
 const router = Router();
 
@@ -26,11 +27,14 @@ router.post('/chat', requireAuth, aiLimiter, async (req: AuthenticatedRequest, r
     const body = chatSchema.parse(req.body);
     const userId = req.userId!;
 
-    let conversation = body.conversationId
-      ? await prisma.conversation.findFirst({
-          where: { id: body.conversationId, userId },
-        })
-      : null;
+    let conversation = null;
+    if (body.conversationId) {
+      conversation = assertResourceOwner(
+        await prisma.conversation.findUnique({ where: { id: body.conversationId } }),
+        userId,
+        'Conversation'
+      );
+    }
 
     if (!conversation) {
       conversation = await prisma.conversation.create({
@@ -81,6 +85,7 @@ router.post('/chat', requireAuth, aiLimiter, async (req: AuthenticatedRequest, r
       userMessage: userMsg,
       assistantMessage: {
         ...assistantMsg,
+        intent: aiResult.intent,
         pendingAction: aiResult.pendingAction,
         grounding: aiResult.grounding,
         metrics: aiResult.metrics ?? [],
@@ -100,11 +105,13 @@ const actionDecisionSchema = z.object({
 router.post('/actions/confirm', requireAuth, async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
     const body = actionDecisionSchema.parse(req.body);
-    const msg = await prisma.message.findFirst({
-      where: { id: body.messageId, userId: req.userId! },
-    });
+    const msg = assertResourceOwner(
+      await prisma.message.findUnique({ where: { id: body.messageId } }),
+      req.userId!,
+      'Pending action'
+    );
 
-    if (!msg || !msg.pendingActionJson) {
+    if (!msg.pendingActionJson) {
       throw new AppError('Pending action not found.', 404, 'NOT_FOUND');
     }
 

@@ -4,6 +4,7 @@ import { prisma } from '../lib/prisma';
 import { AuthenticatedRequest, requireAuth } from '../middleware/auth';
 import { AppError } from '../middleware/errorHandler';
 import { getMonthBounds, roundMoney } from '../services/financeEngine';
+import { assertResourceOwner } from '../utils/ownership';
 
 const router = Router();
 
@@ -95,12 +96,11 @@ router.post('/', requireAuth, async (req: AuthenticatedRequest, res: Response, n
 
 router.patch('/:id', requireAuth, async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
-    const existing = await prisma.transaction.findFirst({
-      where: { id: String(req.params.id), userId: req.userId! },
-    });
-    if (!existing) {
-      throw new AppError('Transaction not found.', 404, 'NOT_FOUND');
-    }
+    const existing = assertResourceOwner(
+      await prisma.transaction.findUnique({ where: { id: String(req.params.id) } }),
+      req.userId!,
+      'Transaction'
+    );
 
     const body = transactionSchema.partial().parse(req.body);
     const updateData: Record<string, unknown> = {};
@@ -128,12 +128,11 @@ router.patch('/:id', requireAuth, async (req: AuthenticatedRequest, res: Respons
 
 router.delete('/:id', requireAuth, async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
-    const existing = await prisma.transaction.findFirst({
-      where: { id: String(req.params.id), userId: req.userId! },
-    });
-    if (!existing) {
-      throw new AppError('Transaction not found.', 404, 'NOT_FOUND');
-    }
+    const existing = assertResourceOwner(
+      await prisma.transaction.findUnique({ where: { id: String(req.params.id) } }),
+      req.userId!,
+      'Transaction'
+    );
     await prisma.transaction.delete({ where: { id: existing.id } });
     res.json({ ok: true });
   } catch (err) {

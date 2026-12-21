@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -153,6 +154,88 @@ export default function OnboardingScreen() {
 
   const [quickNote, setQuickNote] = useState('');
   const [parsedPreview, setParsedPreview] = useState<string | null>(null);
+  const [isListening, setIsListening] = useState(false);
+  const [voiceError, setVoiceError] = useState<string | null>(null);
+  const recognitionRef = useRef<{ stop: () => void } | null>(null);
+
+  const webSpeechAvailable =
+    Platform.OS === 'web' &&
+    typeof window !== 'undefined' &&
+    Boolean(
+      (window as unknown as { SpeechRecognition?: unknown; webkitSpeechRecognition?: unknown })
+        .SpeechRecognition ||
+        (window as unknown as { SpeechRecognition?: unknown; webkitSpeechRecognition?: unknown })
+          .webkitSpeechRecognition
+    );
+
+  const toggleWebVoice = () => {
+    setVoiceError(null);
+    if (isListening) {
+      recognitionRef.current?.stop();
+      setIsListening(false);
+      return;
+    }
+    if (!webSpeechAvailable) {
+      setVoiceError(
+        'In-app speech recognition is unavailable on this device. Use keyboard microphone dictation or type your summary below.'
+      );
+      return;
+    }
+    try {
+      const win = window as unknown as {
+        SpeechRecognition?: new () => {
+          lang: string;
+          interimResults: boolean;
+          continuous: boolean;
+          onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+          onerror: ((e: { error: string }) => void) | null;
+          onend: (() => void) | null;
+          start: () => void;
+          stop: () => void;
+        };
+        webkitSpeechRecognition?: new () => {
+          lang: string;
+          interimResults: boolean;
+          continuous: boolean;
+          onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+          onerror: ((e: { error: string }) => void) | null;
+          onend: (() => void) | null;
+          start: () => void;
+          stop: () => void;
+        };
+      };
+      const Ctor = win.SpeechRecognition || win.webkitSpeechRecognition;
+      if (!Ctor) return;
+      const rec = new Ctor();
+      rec.lang = 'en-IN';
+      rec.interimResults = false;
+      rec.continuous = false;
+      rec.onresult = (event) => {
+        const transcript = Array.from({ length: event.results.length })
+          .map((_, i) => event.results[i][0]?.transcript ?? '')
+          .join(' ')
+          .trim();
+        if (transcript) {
+          setQuickNote((prev) => (prev ? `${prev} ${transcript}` : transcript));
+        }
+      };
+      rec.onerror = (event) => {
+        setVoiceError(
+          event.error === 'not-allowed'
+            ? 'Microphone permission was denied. You can still type or use keyboard dictation below.'
+            : `Voice recognition failed (${event.error}). Please type or retry.`
+        );
+        setIsListening(false);
+      };
+      rec.onend = () => setIsListening(false);
+      recognitionRef.current = rec;
+      setIsListening(true);
+      rec.start();
+    } catch {
+      setIsListening(false);
+      setVoiceError('Unable to start microphone recognition. Please enter text manually.');
+    }
+  };
 
   useEffect(() => {
     let mounted = true;
@@ -314,8 +397,13 @@ export default function OnboardingScreen() {
   if (loadingInit) {
     return (
       <SafeAreaView style={styles.centerSafe}>
-        <ActivityIndicator size="large" color={colors.primary} />
-        <Text style={styles.loadingText}>Resuming your Nemo setup...</Text>
+        <NemoCharacter
+          variant="waving"
+          state="thinking"
+          size="md"
+          message="Resuming your Nemo setup..."
+        />
+        <ActivityIndicator size="small" color={colors.primary} style={{ marginTop: 8 }} />
       </SafeAreaView>
     );
   }
@@ -344,7 +432,7 @@ export default function OnboardingScreen() {
         <View style={styles.companionIntro}>
           <NemoCharacter
             variant={step === 3 ? 'jar' : 'waving'}
-            state={prompt.state}
+            state={isListening ? 'listening' : prompt.state}
             size="sm"
             showBadge={false}
           />
@@ -568,10 +656,22 @@ export default function OnboardingScreen() {
         {step === 5 ? (
           <View style={{ gap: spacing.md }}>
             <Card>
-              <Text style={styles.cardHeading}>Dictate or Type a Quick Summary</Text>
+              <Text style={styles.cardHeading}>Voice & Quick Summary Entry</Text>
               <Text style={styles.helperText}>
-                Live in-app voice recognition requires a native speech module not bundled in Expo Go; use your keyboard’s microphone dictation or type naturally below:
+                {webSpeechAvailable
+                  ? 'Tap Start Voice Input to speak your monthly numbers (you can review and edit the transcript before applying), or type below:'
+                  : 'Live in-app speech-to-text requires a native speech module not bundled in this build. Use your keyboard microphone dictation or type naturally below:'}
               </Text>
+              {webSpeechAvailable ? (
+                <View style={{ marginBottom: spacing.sm }}>
+                  <Button
+                    title={isListening ? 'Stop Listening...' : 'Start Voice Input'}
+                    variant={isListening ? 'secondary' : 'outline'}
+                    onPress={toggleWebVoice}
+                  />
+                </View>
+              ) : null}
+              {voiceError ? <Text style={[styles.errorText, { marginBottom: 8 }]}>{voiceError}</Text> : null}
               <Input
                 value={quickNote}
                 onChangeText={setQuickNote}

@@ -154,7 +154,7 @@ export default function StatementUploadScreen() {
       <ScrollView contentContainerStyle={styles.scroll}>
         <NemoCharacter
           variant="jar"
-          state={uploading ? 'thinking' : successMsg ? 'celebrating' : 'saving'}
+          state={uploading ? 'thinking' : successMsg ? 'celebrating' : error ? 'confused' : 'saving'}
           size="md"
           message={
             uploading

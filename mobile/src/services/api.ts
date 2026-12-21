@@ -27,7 +27,8 @@ export class ApiError extends Error {
 
 async function request<T>(
   path: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
+  timeoutMs?: number
 ): Promise<T> {
   const { apiBaseUrl, token, logout } = useAuthStore.getState();
   const headers: Record<string, string> = {
@@ -43,18 +44,31 @@ async function request<T>(
     headers.Authorization = `Bearer ${token}`;
   }
 
+  const effectiveTimeout =
+    timeoutMs ??
+    (path.startsWith('/api/ai/') || path.startsWith('/api/statements/') ? 45_000 : 28_000);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), effectiveTimeout);
+
   let response: Response;
   try {
     response = await fetch(`${apiBaseUrl}${path}`, {
       ...options,
       headers,
+      signal: controller.signal,
     });
-  } catch {
+  } catch (err) {
+    const timedOut =
+      err instanceof Error && (err.name === 'AbortError' || /abort/i.test(err.message));
     throw new ApiError(
-      `Cannot reach Nemo server at ${apiBaseUrl}. Check that the backend is running.`,
+      timedOut
+        ? `Nemo server at ${apiBaseUrl} took too long to respond (Render free tier may be waking up). Please tap retry.`
+        : `Cannot reach Nemo server at ${apiBaseUrl}. Check that the backend is running.`,
       0,
-      'NETWORK_ERROR'
+      timedOut ? 'TIMEOUT_ERROR' : 'NETWORK_ERROR'
     );
+  } finally {
+    clearTimeout(timer);
   }
 
   const text = await response.text();

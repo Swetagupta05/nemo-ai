@@ -4,6 +4,7 @@ import { prisma } from '../lib/prisma';
 import { AuthenticatedRequest, requireAuth } from '../middleware/auth';
 import { AppError } from '../middleware/errorHandler';
 import { getFinancialSummary, getMonthKey, roundMoney } from '../services/financeEngine';
+import { assertResourceOwner } from '../utils/ownership';
 
 const router = Router();
 
@@ -64,12 +65,11 @@ router.post('/', requireAuth, async (req: AuthenticatedRequest, res: Response, n
 
 router.patch('/:id', requireAuth, async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
-    const existing = await prisma.budget.findFirst({
-      where: { id: String(req.params.id), userId: req.userId! },
-    });
-    if (!existing) {
-      throw new AppError('Budget not found.', 404, 'NOT_FOUND');
-    }
+    const existing = assertResourceOwner(
+      await prisma.budget.findUnique({ where: { id: String(req.params.id) } }),
+      req.userId!,
+      'Budget'
+    );
 
     const body = budgetSchema.partial().parse(req.body);
     const budget = await prisma.budget.update({
@@ -88,12 +88,11 @@ router.patch('/:id', requireAuth, async (req: AuthenticatedRequest, res: Respons
 
 router.delete('/:id', requireAuth, async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
-    const existing = await prisma.budget.findFirst({
-      where: { id: String(req.params.id), userId: req.userId! },
-    });
-    if (!existing) {
-      throw new AppError('Budget not found.', 404, 'NOT_FOUND');
-    }
+    const existing = assertResourceOwner(
+      await prisma.budget.findUnique({ where: { id: String(req.params.id) } }),
+      req.userId!,
+      'Budget'
+    );
     await prisma.budget.delete({ where: { id: existing.id } });
     res.json({ ok: true });
   } catch (err) {

@@ -7,7 +7,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { api } from '@/services/api';
+import { api, ApiError } from '@/services/api';
 import { useAuthStore } from '@/store/authStore';
 import { colors } from '@/theme/tokens';
 
@@ -49,12 +49,16 @@ export default function RootLayout() {
   useEffect(() => {
     if (!hydrated) return;
     SplashScreen.hideAsync().catch(() => {});
+    // Pre-warm Render backend while Splash animation plays
+    api.health().catch(() => {});
     if (token) {
       api
         .me()
         .then((res) => setUser(res.user))
-        .catch(() => {
-          logout();
+        .catch((err) => {
+          if (err instanceof ApiError && err.status === 401) {
+            logout();
+          }
         });
     }
   }, [hydrated, token, setUser, logout]);

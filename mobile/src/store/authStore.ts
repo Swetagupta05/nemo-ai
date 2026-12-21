@@ -2,6 +2,7 @@ import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import { create } from 'zustand';
 import { AuthUser } from '@/types/finance';
+import { useChatSheetStore } from '@/store/chatSheetStore';
 
 const TOKEN_KEY = 'nemo_auth_token';
 const API_URL_KEY = 'nemo_api_url';
@@ -80,6 +81,7 @@ export const useAuthStore = create<AuthState>((set) => ({
 
   logout: async () => {
     await deleteSecure(TOKEN_KEY);
+    useChatSheetStore.getState().resetConversation();
     set({ token: null, user: null });
   },
 

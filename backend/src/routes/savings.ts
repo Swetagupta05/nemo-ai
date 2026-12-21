@@ -4,6 +4,7 @@ import { prisma } from '../lib/prisma';
 import { AuthenticatedRequest, requireAuth } from '../middleware/auth';
 import { AppError } from '../middleware/errorHandler';
 import { roundMoney } from '../services/financeEngine';
+import { assertResourceOwner } from '../utils/ownership';
 
 const router = Router();
 
@@ -69,12 +70,11 @@ router.post('/', requireAuth, async (req: AuthenticatedRequest, res: Response, n
 
 router.patch('/:id', requireAuth, async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
-    const existing = await prisma.savingsGoal.findFirst({
-      where: { id: String(req.params.id), userId: req.userId! },
-    });
-    if (!existing) {
-      throw new AppError('Savings goal not found.', 404, 'NOT_FOUND');
-    }
+    const existing = assertResourceOwner(
+      await prisma.savingsGoal.findUnique({ where: { id: String(req.params.id) } }),
+      req.userId!,
+      'Savings goal'
+    );
 
     const body = goalSchema.partial().parse(req.body);
     const nextCurrent = body.currentAmount !== undefined ? roundMoney(body.currentAmount) : existing.currentAmount;
@@ -101,12 +101,11 @@ router.patch('/:id', requireAuth, async (req: AuthenticatedRequest, res: Respons
 
 router.post('/:id/contributions', requireAuth, async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
-    const existing = await prisma.savingsGoal.findFirst({
-      where: { id: String(req.params.id), userId: req.userId! },
-    });
-    if (!existing) {
-      throw new AppError('Savings goal not found.', 404, 'NOT_FOUND');
-    }
+    const existing = assertResourceOwner(
+      await prisma.savingsGoal.findUnique({ where: { id: String(req.params.id) } }),
+      req.userId!,
+      'Savings goal'
+    );
 
     const body = contributionSchema.parse(req.body);
     const added = roundMoney(body.amount);
@@ -139,12 +138,11 @@ router.post('/:id/contributions', requireAuth, async (req: AuthenticatedRequest,
 
 router.delete('/:id', requireAuth, async (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
   try {
-    const existing = await prisma.savingsGoal.findFirst({
-      where: { id: String(req.params.id), userId: req.userId! },
-    });
-    if (!existing) {
-      throw new AppError('Savings goal not found.', 404, 'NOT_FOUND');
-    }
+    const existing = assertResourceOwner(
+      await prisma.savingsGoal.findUnique({ where: { id: String(req.params.id) } }),
+      req.userId!,
+      'Savings goal'
+    );
     await prisma.savingsGoal.delete({ where: { id: existing.id } });
     res.json({ ok: true });
   } catch (err) {

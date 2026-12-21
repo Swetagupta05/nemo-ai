@@ -46,17 +46,25 @@ export default function SettingsScreen() {
   }, [user]);
 
   const updateProfileMut = useMutation({
-    mutationFn: () =>
-      api.updateProfile({
+    mutationFn: async () => {
+      const code = currency.trim().toUpperCase();
+      if (!/^[A-Z]{3}$/.test(code)) {
+        throw new Error('Currency must be a valid 3-letter ISO code (e.g. INR, USD).');
+      }
+      return api.updateProfile({
         name: name.trim() || 'Nemo User',
-        currency: currency.trim().toUpperCase() || 'INR',
-      }),
+        currency: code,
+      });
+    },
     onSuccess: (res) => {
       if (user) {
         setUser({ ...user, profile: res.profile });
       }
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       setStatusNote('Profile updated.');
+    },
+    onError: (err) => {
+      setStatusNote(err instanceof Error ? err.message : 'Unable to update profile.');
     },
   });
 
@@ -66,6 +74,9 @@ export default function SettingsScreen() {
       queryClient.invalidateQueries({ queryKey: ['notification-prefs'] });
       setStatusNote('Notification preference saved.');
     },
+    onError: (err) => {
+      setStatusNote(err instanceof Error ? err.message : 'Unable to save notification preference.');
+    },
   });
 
   const scheduleLocalReminder = async () => {
@@ -73,23 +84,27 @@ export default function SettingsScreen() {
       setStatusNote('Local push reminders run on iOS & Android builds. Your preferences are saved.');
       return;
     }
-    const perm = await Notifications.requestPermissionsAsync();
-    if (perm.status !== 'granted') {
-      Alert.alert('Permission Needed', 'Enable notifications in device settings to receive reminders.');
-      return;
+    try {
+      const perm = await Notifications.requestPermissionsAsync();
+      if (perm.status !== 'granted') {
+        Alert.alert('Permission Needed', 'Enable notifications in device settings to receive reminders.');
+        return;
+      }
+      await Notifications.scheduleNotificationAsync({
+        content: {
+          title: 'Nemo Budget Check-in',
+          body: 'Tap to review your monthly spending and savings goals.',
+          data: { route: '/(tabs)/budgets' },
+        },
+        trigger: {
+          type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
+          seconds: 5,
+        },
+      });
+      setStatusNote('Test reminder scheduled for 5 seconds from now.');
+    } catch {
+      setStatusNote('Could not schedule local reminder on this device.');
     }
-    await Notifications.scheduleNotificationAsync({
-      content: {
-        title: 'Nemo Budget Check-in',
-        body: 'Tap to review your monthly spending and savings goals.',
-        data: { route: '/(tabs)/budgets' },
-      },
-      trigger: {
-        type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
-        seconds: 5,
-      },
-    });
-    setStatusNote('Test reminder scheduled for 5 seconds from now.');
   };
 
   const handleLogout = async () => {
@@ -199,7 +214,12 @@ export default function SettingsScreen() {
             title="Apply Server URL"
             variant="outline"
             onPress={async () => {
-              await setApiBaseUrl(serverUrl);
+              const trimmed = serverUrl.trim();
+              if (!/^https?:\/\/.+/i.test(trimmed)) {
+                setStatusNote('Enter a valid http:// or https:// backend URL.');
+                return;
+              }
+              await setApiBaseUrl(trimmed);
               queryClient.invalidateQueries();
               setStatusNote('Updated API server URL.');
             }}
@@ -236,7 +256,7 @@ function PrefRow({
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.bg },
-  scroll: { padding: spacing.md, gap: spacing.md, paddingBottom: 40 },
+  scroll: { padding: spacing.md, gap: spacing.md, paddingBottom: 100 },
   title: { ...typography.h1, color: colors.text },
   email: { ...typography.caption, color: colors.textSecondary, marginTop: -8 },
   statusText: { ...typography.caption, color: colors.primaryDark, fontWeight: '700' },
