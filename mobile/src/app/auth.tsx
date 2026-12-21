@@ -188,7 +188,7 @@ export default function AuthScreen() {
                     ? 'Let’s double-check those details and try again.'
                     : mode === 'login'
                       ? 'Welcome back! Let’s check in on your finances.'
-                      : 'Create your private Nemo space with a strong passphrase.'
+                      : 'Create your private Nemo space with a strong password.'
               }
             />
           </View>
@@ -289,10 +289,10 @@ export default function AuthScreen() {
                   name="password"
                   render={({ field: { onChange, value } }) => (
                     <Input
-                      label={mode === 'register' ? 'Passphrase (min 12 chars)' : 'Password'}
+                      label={mode === 'register' ? 'Password (min 8 chars)' : 'Password'}
                       placeholder={
                         mode === 'register'
-                          ? 'Use a unique 12+ char passphrase'
+                          ? 'Minimum 8 characters'
                           : 'Enter your password'
                       }
                       value={value}
@@ -307,7 +307,7 @@ export default function AuthScreen() {
                   <>
                     <View style={styles.strengthBox}>
                       <View style={styles.strengthHeader}>
-                        <Text style={styles.strengthLabel}>Passphrase strength</Text>
+                        <Text style={styles.strengthLabel}>Password strength</Text>
                         <Text
                           style={[
                             styles.strengthBadge,
@@ -339,7 +339,7 @@ export default function AuthScreen() {
                       </View>
                       <Text style={styles.strengthHint}>
                         {watchedPassword.length === 0
-                          ? 'Use at least 12 characters. A longer, unique passphrase is harder to guess.'
+                          ? 'Use at least 8 characters. Mix uppercase, lowercase, numbers, and symbols.'
                           : policy.guidance}
                       </Text>
                     </View>
@@ -349,8 +349,8 @@ export default function AuthScreen() {
                       name="confirmPassword"
                       render={({ field: { onChange, value } }) => (
                         <Input
-                          label="Confirm Passphrase"
-                          placeholder="Re-enter your passphrase"
+                          label="Confirm Password"
+                          placeholder="Re-enter your password"
                           value={value}
                           onChangeText={onChange}
                           isPassword

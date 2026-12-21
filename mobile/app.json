@@ -17,7 +17,7 @@
     },
     "android": {
       "package": "com.nemoai.finance",
-      "versionCode": 4,
+      "versionCode": 5,
       "adaptiveIcon": {
         "backgroundColor": "#FDF5EC",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

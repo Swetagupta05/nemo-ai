@@ -58,24 +58,54 @@ describe('Nemo AI Backend End-to-End API', () => {
     expect(res.status).toBe(401);
   });
 
-  it('enforces strong password policy, rejects user enumeration on login, and revokes tokens on logout', async () => {
+  it('enforces strong 8+ char password policy, rejects user enumeration on login, and revokes tokens on logout', async () => {
     const weakShort = await request(app).post('/api/auth/register').send({
       name: 'Alice',
       email: userAEmail,
-      password: 'password123',
+      password: 'Mint!92',
     });
     expect(weakShort.status).toBe(400);
     expect(weakShort.body.error.code).toBe('WEAK_PASSWORD');
+    expect(weakShort.body.error.message).toContain('8 characters');
 
     const weakCommon = await request(app).post('/api/auth/register').send({
       name: 'Alice',
       email: userAEmail,
-      password: 'password123456',
+      password: 'password123',
     });
     expect(weakCommon.status).toBe(400);
 
-    const strongPassA = 'Silver-Harbor-Pass-2026!';
-    const strongPassB = 'Cedar-River-Vault-2026!';
+    const weakRepeated = await request(app).post('/api/auth/register').send({
+      name: 'Alice',
+      email: userAEmail,
+      password: 'aaaa!92Mint',
+    });
+    expect(weakRepeated.status).toBe(400);
+
+    const weakSequential = await request(app).post('/api/auth/register').send({
+      name: 'Alice',
+      email: userAEmail,
+      password: 'Mint12345!',
+    });
+    expect(weakSequential.status).toBe(400);
+
+    const weakNumeric = await request(app).post('/api/auth/register').send({
+      name: 'Alice',
+      email: userAEmail,
+      password: '95173826',
+    });
+    expect(weakNumeric.status).toBe(400);
+
+    const weakContainsName = await request(app).post('/api/auth/register').send({
+      name: 'Alice',
+      email: userAEmail,
+      password: 'Alice!2026',
+    });
+    expect(weakContainsName.status).toBe(400);
+
+    // Valid 8-character strong password (non-sequential, non-repeated, not common, not numeric, no name/email)
+    const strongPassA = 'Mint!84K';
+    const strongPassB = 'Cedar!92Q';
 
     const regA = await request(app).post('/api/auth/register').send({
       name: 'Alice',
@@ -102,7 +132,7 @@ describe('Nemo AI Backend End-to-End API', () => {
 
     const badLogin = await request(app).post('/api/auth/login').send({
       email: userAEmail,
-      password: 'Wrong-Passphrase-999!',
+      password: 'Wrong-Password-999!',
     });
     expect(badLogin.status).toBe(401);
     expect(badLogin.body.error.message).toBe(unknownLogin.body.error.message);
