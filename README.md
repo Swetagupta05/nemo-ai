@@ -94,6 +94,80 @@ flowchart TD
     DB --> SQL[(SQLite locally<br/>PostgreSQL in production)]
 ```
 
+## LLM integration: OpenRouter + tool calling
+
+Nemo's assistant is implemented in the backend in `backend/src/services/aiAgent.ts` and `backend/src/services/aiTools.ts`. The LLM is used for natural-language understanding and response composition; financial calculations and database mutations remain in deterministic backend code.
+
+### Provider and model
+
+- **Gateway:** [OpenRouter](https://openrouter.ai/)
+- **API:** OpenAI-compatible Chat Completions endpoint (`POST https://openrouter.ai/api/v1/chat/completions`)
+- **Default model ID:** `google/gemini-2.0-flash-001`
+- **Configuration:** `OPENROUTER_API_KEY`, `OPENROUTER_MODEL`, `OPENROUTER_SITE_URL`, and `OPENROUTER_APP_NAME` in the backend environment.
+- **Request settings:** temperature `0.2`, maximum `700` output tokens, and a `22`-second request timeout. Tool calling is enabled for the agent's tool-enabled turns.
+
+The API key is read only by the backend. It must never be placed in the mobile app or an `EXPO_PUBLIC_*` variable.
+
+### Request and tool-calling flow
+
+```mermaid
+flowchart TD
+    U[Authenticated user message] --> R[POST /api/ai/chat]
+    R --> H[Load recent conversation and user context]
+    H --> P[System prompt + context + messages]
+    P --> L[OpenRouter Chat Completions]
+    L --> D{Model requests a tool?}
+    D -- No --> A[Return assistant response]
+    D -- Yes --> V[Parse tool arguments]
+    V --> Z[Backend tool validation and execution]
+    Z --> T[Append tool result to model messages]
+    T --> L
+    A --> S[Persist assistant message and grounding metadata]
+    S --> C[Return response to mobile app]
+```
+
+The agent loads the authenticated user's profile and financial profile, plus up to the eight most recent persisted messages in the current conversation. The system prompt instructs the model not to invent financial figures, to use tools for numerical financial questions, to distinguish recorded data from onboarding estimates, and to request explicit approval before financial changes. The profile context passed to the model includes the user's name, email, currency, goals, and challenges. Financial records are retrieved through backend tools rather than by exposing unrestricted database access to the model.
+
+### Available tools
+
+The model can request the following backend functions:
+
+| Tool | Purpose |
+|---|---|
+| `getFinancialSummary` | Deterministic monthly income, expenses, cashflow, budgets, and savings summary |
+| `getTransactions` | Retrieve the user's transactions with supported filters |
+| `getCategorySpending` | Calculate spending by category |
+| `calculateAvailableBalance` | Calculate available balance and remaining monthly cashflow |
+| `getMonthlyBudget` | Retrieve budget limits, spending, remaining amounts, and status |
+| `getSavingsProgress` | Retrieve savings goals and progress |
+| `getRecurringExpenses` | Retrieve recurring expenses and commitments |
+| `analyzeAffordability` | Evaluate a purchase against cashflow and budget data |
+| `simulateSavingsScenario` | Simulate the effect of additional monthly savings |
+| `updateBudget` | Prepare a budget create/update proposal |
+| `createTransaction` | Prepare a transaction proposal |
+| `createSavingsGoal` | Prepare a savings-goal proposal |
+| `updateFinancialProfile` | Prepare a financial-profile update proposal |
+
+Tool definitions are sent to OpenRouter using the Chat Completions `tools` field with `tool_choice: "auto"`. The backend parses the returned function arguments and executes only the named functions registered in `aiTools.ts`. Tool implementations validate arguments with Zod and scope database queries to the authenticated `userId`.
+
+### Approval gate for writes
+
+Read and analysis tools return backend-computed data. Write-oriented tools do not immediately modify financial records. They create a pending action containing the proposed change and return it to the client. The user must explicitly approve or reject it through `POST /api/ai/actions/confirm`. Only the approval path calls the corresponding database mutation. Rejecting the proposal records the rejection and leaves the financial data unchanged.
+
+### Fallback and failure handling
+
+When `OPENROUTER_API_KEY` is absent, Nemo routes requests to its deterministic finance-aware orchestrator. The same fallback is used for profile/greeting/out-of-scope intents and when an OpenRouter call fails or returns no usable response. The fallback uses backend financial services and database queries; it is not an LLM response.
+
+The agent permits up to four tool-call rounds in a turn. OpenRouter request errors are caught and logged server-side before the deterministic fallback is returned. The API endpoint is authenticated and rate-limited. The model identifier and grounding mode are included in the assistant response's grounding metadata.
+
+### Current runtime status
+
+The codebase contains a real OpenRouter integration, but **live model usage depends on the backend deployment having a valid `OPENROUTER_API_KEY` configured**. The default model setting is a configuration default, not proof that the hosted service currently has a key or that a live request has succeeded. If the key is missing or a request fails, the app uses deterministic fallback. Confirm the deployed `/health` AI configuration status and run a real authenticated chat request before describing the hosted build as actively using the LLM.
+
+Implementation details and a sanitized request example are documented in [docs/llm-integration.md](docs/llm-integration.md).
+
+---
+
 ## Repository layout
 
 ```text
